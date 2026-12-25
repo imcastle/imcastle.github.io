@@ -8,15 +8,26 @@ import { fromColors } from '../solve/paint.js';
 
 export const name = '解題器';
 const NAMES = ['白', '紅', '綠', '黃', '橙', '藍'];
+// 手機一次塗一面：先繞側面一圈，再塗上下。k 是貼紙編號裡的第幾面
+const FACES = [
+  { k: 2, f: 'F', t: '前', tip: '綠色中心對著你，白色中心在上面。', two: '選一面當前面對著你，全程不要換。' },
+  { k: 1, f: 'R', t: '右', tip: '整顆往左轉，換紅色中心對著你。', two: '整顆往左轉，換右邊那面對著你。' },
+  { k: 5, f: 'B', t: '後', tip: '再往左轉，換藍色中心對著你。', two: '再往左轉一次，塗後面。' },
+  { k: 4, f: 'L', t: '左', tip: '再往左轉，換橙色中心對著你。', two: '再往左轉一次，塗左面。' },
+  { k: 0, f: 'U', t: '上', tip: '白色中心對著你，綠色在下面。', two: '回到前面，再把上面往前倒，對著你。' },
+  { k: 3, f: 'D', t: '下', tip: '黃色中心對著你，綠色在上面。', two: '回到前面，再把底面往上翻，對著你。' },
+];
 
 export const html = () => `
 <h1>解題器</h1>
-<p class="lead">輸入你的方塊，所有解法一次算給你比較，再用 3D 方塊一步一步帶你轉。</p>
+<p class="lead">塗上你的方塊，比較各種解法，再跟著 3D 方塊一步一步轉。</p>
 <div class="row"><div class="seg" id="sizeSeg"><button type="button" data-n="3">3×3</button><button type="button" data-n="2">2×2</button></div>
-<div class="seg" id="modeSeg"><button type="button" data-m="paint">塗上顏色</button><button type="button" data-m="scr">輸入打亂公式</button></div></div>
-<div id="inScr"><label class="f" for="scr">打亂公式（白色朝上、綠色朝前開始轉）</label><input type="text" id="scr" autocomplete="off" spellcheck="false" autocapitalize="off">
+<div class="seg" id="modeSeg"><button type="button" data-m="paint">塗顏色</button><button type="button" data-m="scr">打亂公式</button></div></div>
+<div id="inScr"><label class="f" for="scr">打亂公式（白色朝上、綠色朝前開始轉）</label><input type="text" id="scr" autocomplete="off" spellcheck="false" autocapitalize="off" enterkeyhint="done">
 <div class="row"><button type="button" class="btn" id="rnd">隨機打亂</button></div></div>
-<div id="inPaint" hidden><p id="paintTip"></p><div class="palette" id="pal" role="group" aria-label="選擇顏色"></div><p id="pmsg" aria-live="polite"></p><div id="net"></div>
+<div id="inPaint" hidden><p id="paintTip"></p><div class="palette" id="pal" role="group" aria-label="選擇顏色"></div><p id="pmsg" aria-live="polite"></p>
+<div id="face"><div class="ftabs" role="group" aria-label="選擇哪一面"></div><div class="fbox"><div class="fgrid"></div><p id="fTip" aria-live="polite"></p></div></div>
+<div id="net"></div>
 <div class="row"><button type="button" class="btn" id="clr">全部清空</button><button type="button" class="btn" id="fill">填成復原狀態</button></div></div>
 <p id="msg" aria-live="polite"></p>
 <div id="res" hidden><h2>選一種解法</h2><ol class="bars" id="cmp"></ol><p class="note">數字是總步數，中間層算一步。</p>
@@ -113,11 +124,12 @@ export function init(el, stage) {
   // 展開圖和 3D 方塊共用同一份顏色
   function mirror() {
     if (stage.demo.paint && stage.demo.paint.colors === paint) { stage.repaint(); return; }
-    stage.load({ size, title: '塗上你的顏色', note: '點方塊或展開圖上的格子上色，拖曳轉視角。', base: '', setup: '', alg: '', still: true, labels: null, paint: { colors: paint, onPick: (p) => { if (fill(p)) tally(true); } } });
+    stage.load({ size, title: '塗上你的顏色', note: stacked() ? '也可以直接點方塊上色。拖曳轉視角。' : '點方塊或展開圖上的格子上色，拖曳轉視角。', base: '', setup: '', alg: '', still: true, labels: null, paint: { colors: paint, onPick: (p) => { if (fill(p)) tally(true); } } });
   }
   function tally(jump) {
     save();
     pal();
+    drawFace();
     const per = size === 3 ? 9 : 4;
     const cells = paint.filter((_, i) => size === 3 || isCorner(i));
     const left = cells.filter((v) => v < 0).length;
@@ -130,8 +142,27 @@ export function init(el, stage) {
     const r = fromColors(paint, size);
     if (r.error) { say(r.error, true); if (jump) toast(r.error); job++; $('#res').hidden = true; mirror(); return; }
     state = r.state;
+    straight();
     run(jump);
   }
+  /* 手機：一次塗一面，塗滿自動換下一面 */
+  let face = FACES[0];
+  let hop;
+  const cellsOf = (x) => (size === 3 ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [0, 2, 6, 8]).map((i) => x.k * 9 + i);
+  const blanks = (x) => cellsOf(x).filter((p) => paint[p] < 0).length;
+  const css = (p) => (paint[p] < 0 ? '#6a6067' : HEX[paint[p]]);
+  function drawFace() {
+    $('.ftabs').innerHTML = FACES.map((x) => `<button type="button" data-f="${x.f}" aria-pressed="${x === face}" aria-label="${x.t}面，${blanks(x) ? `還剩 ${blanks(x)} 格` : '塗好了'}"><span class="mini n${size}">${cellsOf(x).map((p) => `<i style="background:${css(p)}"></i>`).join('')}</span>${x.t}${blanks(x) ? '' : ' ✓'}</button>`).join('');
+    $('.fgrid').className = `fgrid n${size}`;
+    $('.fgrid').innerHTML = cellsOf(face).map((p, i) => {
+      const fixed = size === 3 && p % 9 === 4;
+      return `<button type="button"${fixed ? ' disabled' : ` data-p="${p}"`} style="background:${css(p)}" aria-label="第 ${i + 1} 格，${paint[p] < 0 ? '還沒塗' : NAMES[paint[p]]}${fixed ? '，中心固定' : ''}"></button>`;
+    }).join('');
+    $('#fTip').innerHTML = `<b>${face.t}面</b>${size === 3 ? face.tip : face.two}`;
+  }
+  const straight = () => { if (stacked()) stage.flip(false); }; // 塗完把視角轉回來
+  const turnTo = (x) => { clearTimeout(hop); face = x; drawFace(); if (stacked()) stage.cube?.look(x.f); };
+  $('.ftabs').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) turnTo(FACES.find((x) => x.f === b.dataset.f)); };
   const pal = () => {
     const per = size === 3 ? 9 : 4;
     $('#pal').innerHTML = HEX.map((h, c) => {
@@ -143,7 +174,7 @@ export function init(el, stage) {
   const put = (e, erase) => {
     const t = document.elementFromPoint(e.clientX, e.clientY);
     const g = t && t.closest && t.closest('[data-p]');
-    if (!g || !$('#net').contains(g)) return;
+    if (!g || !$('#inPaint').contains(g)) return;
     if (fill(+g.dataset.p, erase)) stage.repaint();
   };
   // 再點一次同色就擦掉；中心固定
@@ -152,16 +183,28 @@ export function init(el, stage) {
     const v = paint[p] === color ? (erase ? -1 : color) : color;
     if (v === paint[p]) return false;
     paint[p] = v;
-    $(`#net g[data-p="${p}"] rect`).setAttribute('fill', v < 0 ? '#6a6067' : HEX[v]);
+    $(`#net g[data-p="${p}"] rect`).setAttribute('fill', css(p));
+    const big = $(`.fgrid [data-p="${p}"]`);
+    if (big) big.style.background = css(p);
     return true;
   }
-  let down = false;
-  $('#net').onpointerdown = (e) => { down = true; put(e, true); };
+  let down = false; let had = 0; // had = 下筆前這一面還有幾格沒塗
+  const start = (e) => { clearTimeout(hop); down = true; had = blanks(face); put(e, true); };
+  $('#net').onpointerdown = start;
   $('#net').onpointermove = (e) => { if (down && e.pointerType === 'mouse') put(e, false); };
-  const up = () => { if (down) { down = false; tally(true); } };
+  $('.fgrid').onpointerdown = start;
+  $('.fgrid').onpointermove = (e) => { if (down) put(e, false); }; // 大格子可以用手指一路劃過去
+  $('.fgrid').onclick = (e) => { const b = e.target.closest('[data-p]'); if (b && !e.detail) { const p = b.dataset.p; had = blanks(face); fill(+p); stage.repaint(); finish(); $(`.fgrid [data-p="${p}"]`)?.focus(); } };
+  function finish() {
+    tally(true);
+    const next = had && !blanks(face) && FACES.find((x) => blanks(x));
+    if (next) hop = setTimeout(() => { if (!dead && paint) turnTo(next); }, 320);
+  }
+  const up = () => { if (down) { down = false; finish(); } };
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);
-  const swap = (next) => { paint = next; drawNet(); tally(); };
+  const first = () => turnTo(FACES.find((x) => blanks(x)) || FACES[0]);
+  const swap = (next) => { paint = next; drawNet(); tally(); first(); };
   const undo = (text) => { const old = paint; const n = size; toast(text, () => { if (!dead && mode === 'paint' && size === n) swap(old); }); };
   $('#clr').onclick = () => { undo('已清空塗色。'); swap(blank(false)); };
   $('#fill').onclick = () => { undo('已填成復原狀態。'); swap(blank(true)); };
@@ -179,8 +222,10 @@ export function init(el, stage) {
       paint = Array.isArray(old) && old.length === 54 ? old : blank(false);
       drawNet();
       tally();
+      first();
     } else {
       paint = null;
+      straight();
       $('#scr').value = (store.get('solver', {}).scr || {})[size] || '';
       if ($('#scr').value) fromText(); else $('#rnd').click();
     }
@@ -190,5 +235,5 @@ export function init(el, stage) {
   $('#cmp').onclick = (e) => { const li = e.target.closest('li'); if (li) select(li.dataset.m); };
   $('#go').onclick = () => { if (stage.demo.owner !== $('#steps')) select(method); stage.fold(false); stage.seek(0); stage.play(); };
   layout();
-  return () => { dead = true; off(); clearTimeout(timer); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+  return () => { dead = true; straight(); off(); clearTimeout(timer); clearTimeout(hop); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
 }

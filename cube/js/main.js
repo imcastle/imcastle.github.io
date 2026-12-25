@@ -1,5 +1,5 @@
 import { Stage } from './view/stage.js';
-import { getDemo, clearDemos, store, icon, esc } from './ui.js';
+import { getDemo, clearDemos, store, icon, esc, stacked } from './ui.js';
 import * as start from './pages/start.js';
 import * as basics from './pages/basics.js';
 import * as beginner from './pages/beginner.js';
@@ -60,7 +60,7 @@ function marks() {
   main.querySelectorAll('.toc a').forEach((a, i) => a.classList.toggle('ok', 'done' in sections[i].dataset));
 }
 function where() {
-  let top = $('#bar').offsetHeight + (getComputedStyle($('#layout')).display === 'block' ? $('#stage').offsetHeight : 0);
+  let top = stacked() ? $('#stage').getBoundingClientRect().bottom : $('#bar').offsetHeight;
   top += (innerHeight - top) * 0.4;
   let i = -1;
   if (scrollY > 40) sections.forEach((h, k) => { if (h.getBoundingClientRect().top < top) i = k; });
@@ -136,6 +136,7 @@ function route(first) {
     shown = -1;
     current = key;
     clearDemos();
+    document.body.classList.remove('typing');
     document.body.dataset.page = key;
     document.title = key === 'start' ? '方塊教室' : `${PAGES[key].name}｜方塊教室`;
     document.querySelectorAll('#nav a').forEach((a) => (a.hash === '#' + key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
@@ -152,9 +153,34 @@ function route(first) {
 main.addEventListener('sections', (e) => contents(e.detail));
 main.addEventListener('marks', marks);
 
+/* ---- 直式手機：往下讀就收起頂列，往回捲再出現 ---- */
+const root = document.documentElement;
+let turnY = 0; // 這次往同一個方向捲的起點
+let lastY = 0;
+let down = false;
+function tuck() {
+  const y = Math.max(0, Math.min(scrollY, root.scrollHeight - innerHeight)); // 忽略回彈
+  if (y === lastY) return;
+  if (down !== y > lastY) { down = !down; turnY = lastY; }
+  lastY = y;
+  if (y < 60 || !stacked()) root.classList.remove('deep');
+  else if (Math.abs(y - turnY) > (down ? 24 : 36)) root.classList.toggle('deep', down);
+}
+$('#bar').addEventListener('focusin', () => root.classList.remove('deep'));
+
+/* ---- 手機打字時先收起方塊，鍵盤跳出來才看得到輸入框 ---- */
+let typing;
+main.addEventListener('focusin', (e) => {
+  clearTimeout(typing);
+  if (e.target.matches('input') && stacked()) document.body.classList.add('typing');
+});
+// 等點擊完成再展開，按鈕才不會在手指下移動
+main.addEventListener('focusout', () => { typing = setTimeout(() => document.body.classList.remove('typing'), 260); });
+main.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
+
 let tick = 0; let rest;
 addEventListener('scroll', () => {
-  if (!tick) tick = requestAnimationFrame(() => { tick = 0; where(); });
+  if (!tick) tick = requestAnimationFrame(() => { tick = 0; tuck(); where(); });
   clearTimeout(rest);
   rest = setTimeout(() => { keep(); follow(); }, 160);
 }, { passive: true });

@@ -1,4 +1,4 @@
-import { compute, store, pretty, esc, toast, awake } from '../ui.js';
+import { compute, store, pretty, esc, toast, awake, buzz, icon } from '../ui.js';
 import { val, avg, best, range, fmt, sheet } from '../core/times.js';
 import { attempt } from './mat.js';
 
@@ -11,9 +11,9 @@ export const show = (hash) => { if (hash === 'match') api?.mode('comp'); };
 export const html = () => `
 <h1>計時練習</h1>
 <div class="row"><div class="seg" id="tMode"><button type="button" data-m="easy">簡單計時</button><button type="button" data-m="comp">比賽模式</button></div></div>
-<div class="row"><div class="seg" id="tSeg">${['3', '2', 'bf'].map((k) => `<button type="button" data-n="${k}">${EVENTS[k].t}</button>`).join('')}</div><button type="button" class="btn" id="tNew">換一個打亂</button><button type="button" class="btn" id="cSay"></button></div>
-<p class="scr" id="tScr">產生打亂中…</p>
-<p class="note">白色朝上、綠色朝前開始打亂，結果應該和 3D 方塊一樣。</p>
+<div class="row"><div class="seg" id="tSeg">${['3', '2', 'bf'].map((k) => `<button type="button" data-n="${k}">${EVENTS[k].t}</button>`).join('')}</div><button type="button" class="btn" id="cSay"></button></div>
+<div class="scrow"><p class="scr" id="tScr">產生打亂中…</p><button type="button" class="btn" id="tNew">${icon('reset')}換一個</button></div>
+<p class="note">白色朝上、綠色朝前打亂，再和 3D 方塊對一下。</p>
 
 <div id="easy">
 <button type="button" class="clock" id="clock"><b id="cv">0.00</b><span id="cs"></span></button>
@@ -101,6 +101,7 @@ export function init(el, stage, hash) {
       st = 'stop';
       stopped = performance.now();
       $('#cv').textContent = fmt(ms);
+      buzz(40);
       cls('', HINT);
       focus(false);
       all[ev].push({ ms: Math.round(ms), p: '', s: scr, at: Date.now() });
@@ -111,7 +112,7 @@ export function init(el, stage, hash) {
     if (st !== 'idle' || performance.now() - stopped < 350) return;
     st = 'hold';
     cls('hold', '繼續按住…');
-    hold = setTimeout(() => { st = 'ready'; $('#cv').textContent = '0.00'; cls('ready', '放開開始'); }, 400);
+    hold = setTimeout(() => { st = 'ready'; $('#cv').textContent = '0.00'; cls('ready', '放開開始'); buzz(25); }, 400);
   }
   function release() {
     clearTimeout(hold);

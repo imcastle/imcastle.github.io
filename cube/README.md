@@ -42,6 +42,12 @@ node cube/tests/verify.mjs [次數]
 
 訣竅頁的公式與步數寫在 `js/data/tips.js`，文字裡的說法也由 `tests/verify.mjs` 檢查。
 
+## 手機版面
+
+- 直式手機是上下排列：上方固定的方塊區，左邊文字、右邊方塊。`.st-view` 的內距就是 3D 方塊要避開的範圍，`js/view/cube3d.js` 會依它縮放和置中。
+- 往下讀會收起頂列（`html.deep`），打字時會收起方塊（`body.typing`），都在 `js/main.js`。
+- 上下排列的條件寫在 `css/style.css` 和 `js/ui.js` 的 `stacked()`，兩邊要一致。
+
 ## 結構
 
 | 位置 | 用途 |

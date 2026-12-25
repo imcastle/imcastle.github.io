@@ -87,3 +87,6 @@ export function awake() {
   navigator.wakeLock?.request('screen').then((l) => { if (off) l.release(); else lock = l; }, () => { /* 不支援或省電模式：照常計時 */ });
   return () => { off = true; lock?.release().catch(() => {}); lock = null; };
 }
+
+// 短震動（Android 手機有；iPhone 的瀏覽器不支援，會直接略過）
+export const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* 忽略 */ } };

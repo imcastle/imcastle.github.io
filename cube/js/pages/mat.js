@@ -1,5 +1,5 @@
 // 全螢幕的比賽計時器：觀察、雙手按住、放開開始、雙手停止、裁判判定
-import { icon, awake } from '../ui.js';
+import { icon, awake, buzz } from '../ui.js';
 import { fmt, cut, inspection } from '../core/times.js';
 
 const HOLD = 550; // 雙手按住多久才亮綠燈
@@ -92,11 +92,12 @@ export function attempt({ inspect, sound, title }) {
     if (!both()) return;
     if (st === 'look') {
       set('hold', '繼續按住…');
-      hold = setTimeout(() => set('ready', '放開就開始'), HOLD);
+      hold = setTimeout(() => { set('ready', '放開就開始'); buzz(25); }, HOLD);
     } else if (st === 'run' && clear) {
       ms = at(e) - begin;
       cancelAnimationFrame(raf);
       lcd.textContent = fmt(cut(ms));
+      buzz(40);
       phase.textContent = '停止';
       set('stop', '放開雙手');
     }
@@ -170,7 +171,7 @@ export function attempt({ inspect, sound, title }) {
   el.focus();
   begin = performance.now();
   if (inspect) {
-    for (const s of [8, 12]) timers.push(setTimeout(() => { calls?.say(`${s} seconds`); phase.textContent = `${s} 秒！`; el.dataset.call = s; }, s * 1000));
+    for (const s of [8, 12]) timers.push(setTimeout(() => { calls?.say(`${s} seconds`); buzz(s === 8 ? 60 : [60, 90, 60]); phase.textContent = `${s} 秒！`; el.dataset.call = s; }, s * 1000));
     timers.push(setTimeout(() => { phase.textContent = '超過 15 秒，加 2 秒'; }, 15000), setTimeout(() => { phase.textContent = '超過 17 秒，DNF'; }, 17000));
   }
   show();

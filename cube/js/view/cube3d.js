@@ -274,6 +274,14 @@ export class Cube3D {
 
   resetView() { this.setView(DEFAULT.yaw, DEFAULT.pitch); }
 
+  // 轉到正對某一面（U R F D L B），走最近的方向
+  look(f) {
+    const side = { F: 0, R: 1, B: 2, L: 3 }[f];
+    const yaw = 0.42 + (side || 0) * HALF;
+    const full = 4 * HALF;
+    this.setView(yaw + Math.round((this.view.yaw - yaw) / full) * full, side === undefined ? (f === 'U' ? 1 : -1) : 0.4);
+  }
+
   flipView(on) { if (on) this.setView(DEFAULT.yaw + Math.PI, -DEFAULT.pitch); else this.resetView(); }
 
   resize() {
@@ -281,7 +289,11 @@ export class Cube3D {
     const w = box.clientWidth; const h = box.clientHeight;
     if (!w || !h) return;
     this.w = w; this.h = h;
-    this.mini = Math.round(Math.max(84, Math.min(w, h) * 0.24));
+    // 內距 = 被文字和小方塊佔用的地方，主方塊要避開（手機版才有）
+    const cs = getComputedStyle(box);
+    this.pad = ['Left', 'Right', 'Top', 'Bottom'].map((k) => parseFloat(cs['padding' + k]) || 0);
+    this.top = box.querySelector('.st-mini')?.offsetTop || 0;
+    this.mini = this.pad[1] ? Math.round(Math.max(48, Math.min(84, h - this.top - 30))) : Math.round(Math.max(84, Math.min(w, h) * 0.24));
     box.style.setProperty('--mini', this.mini + 6 + 'px');
     this.renderer.setSize(w, h, false);
     this.draw();
@@ -304,9 +316,18 @@ export class Cube3D {
     if (!this.w) return;
     const r = this.renderer;
     const { yaw, pitch } = this.view;
-    const fit = Math.min(1, this.w / this.h);
+    const [pl, pr, pt, pb] = this.pad;
     this.cam.aspect = this.w / this.h;
-    this.place(this.cam, yaw, pitch, 11.6 / Math.max(0.45, fit));
+    if (pl) { // 放大到剛好填滿剩下的空間，並移到那塊空間的正中央
+      const uw = this.w - pl - pr; const uh = this.h - pt - pb;
+      this.cam.zoom = (Math.min(uh / 5.05, uw / 4.35) * 5.78) / this.h;
+      this.cam.setViewOffset(this.w, this.h, (pr - pl) / 2, (pb - pt) / 2, this.w, this.h);
+      this.place(this.cam, yaw, pitch, 11.6);
+    } else {
+      this.cam.zoom = 1;
+      this.cam.clearViewOffset();
+      this.place(this.cam, yaw, pitch, 11.6 / Math.max(0.45, Math.min(1, this.w / this.h)));
+    }
     r.setScissorTest(false);
     r.setViewport(0, 0, this.w, this.h);
     r.clear();
@@ -320,8 +341,8 @@ export class Cube3D {
       this.shadow.visible = false;
       this.rig.rotation.set(0, yaw + Math.PI, pitch > 0 ? Math.PI : 0, 'YXZ');
       r.setScissorTest(true);
-      r.setViewport(this.w - s - 6, this.h - s - 6, s, s);
-      r.setScissor(this.w - s - 6, this.h - s - 6, s, s);
+      r.setViewport(this.w - s - 6, this.h - this.top - s - 6, s, s);
+      r.setScissor(this.w - s - 6, this.h - this.top - s - 6, s, s);
       r.clearDepth();
       r.render(this.scene, this.backCam);
       r.setScissorTest(false);

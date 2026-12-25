@@ -139,6 +139,7 @@ export class Stage {
     if (d.labels !== undefined) this.setLabels(d.labels);
     this.$('stNote').setAttribute('aria-live', d.quiet ? 'off' : 'polite');
     this.root.classList.toggle('still', Boolean(d.still)); // 沒有東西可播時收掉播放列
+    this.root.classList.toggle('quiz', Boolean(d.quiz));
     this.menu(false);
     this.$('stDone').hidden = true;
     this.sync(true);
