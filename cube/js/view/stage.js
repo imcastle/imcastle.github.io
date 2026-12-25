@@ -1,0 +1,292 @@
+// 右側（手機在上方）的固定舞台：一顆 3D 方塊＋公式播放器，全站共用。
+import { solved, applyMove, applyMoves, colorOf, isSolved } from '../core/cube.js';
+import { parseAlg, invertMoves, moveStr, mk } from '../core/alg.js';
+import { Cube3D } from './cube3d.js';
+import { MASKS } from './masks.js';
+import { HEX } from './colors.js';
+import { icon } from './icons.js';
+
+const TURN_FACE = { M: 'L', E: 'D', S: 'F', x: 'R', y: 'U', z: 'F' };
+const CENTER = { U: 4, R: 13, F: 22, D: 31, L: 40, B: 49 };
+const SPEEDS = [['慢', 900], ['中', 480], ['快', 230], ['極速', 110]];
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const pretty = (s) => s.replace(/'/g, '′');
+
+// 公式 → 轉動代號方塊（底部色條 = 當下被轉那一面的中心顏色）
+export function tokensHtml(moves, state, { strips = true, from = 0 } = {}) {
+  let s = state;
+  let g = 0;
+  let out = '';
+  moves.forEach((m, i) => {
+    if (m.g !== g) { if (g) out += '</span>'; if (m.g) out += '<span class="grp">'; g = m.g; }
+    const f = TURN_FACE[m.base] || m.base.toUpperCase();
+    const c = strips ? HEX[colorOf(s[CENTER[f]])] : 'transparent';
+    out += `<button type="button" class="mv${'xyz'.includes(m.base) ? ' rot' : ''}" data-i="${from + i + 1}" style="--c:${c}">${pretty(moveStr(m))}</button>`;
+    s = applyMove(s, m);
+  });
+  return out + (g ? '</span>' : '');
+}
+
+export class Stage {
+  constructor(root) {
+    this.root = root;
+    root.innerHTML = `
+      <div class="st-head"><h2 id="stTitle"></h2><p id="stNote" aria-live="polite"></p></div>
+      <div class="st-view"><canvas id="stCanvas" aria-label="可轉動的 3D 魔術方塊"></canvas><span class="st-back-tag">背面</span>
+        <div class="st-done" id="stDone" hidden>復原完成</div></div>
+      <div class="st-track" id="stTrack"></div>
+      <div class="st-bar">
+        <button type="button" data-act="reset" title="回到開頭" aria-label="回到開頭">${icon('reset')}</button>
+        <button type="button" data-act="prev" title="上一步" aria-label="上一步">${icon('prev')}</button>
+        <button type="button" data-act="play" class="big" title="播放" aria-label="播放">${icon('play')}</button>
+        <button type="button" data-act="next" title="下一步" aria-label="下一步">${icon('next')}</button>
+        <button type="button" data-act="speed" class="txt" title="播放速度"></button>
+        <span class="gap"></span>
+        <button type="button" data-act="flip" title="翻看背面" aria-label="翻看背面" aria-pressed="false">${icon('eye')}</button>
+        <button type="button" data-act="abc" title="顯示盲解編碼" aria-label="顯示盲解編碼" aria-pressed="false">${icon('abc')}</button>
+        <button type="button" data-act="mix" title="隨機打亂，自己玩" aria-label="隨機打亂">${icon('dice')}</button>
+      </div>`;
+    this.$ = (id) => root.querySelector('#' + id);
+    this.speed = 1;
+    try { this.speed = Math.min(3, Math.max(0, +(localStorage.getItem('cube.speed') ?? 1))) || 0; } catch { /* 無法儲存時用預設 */ }
+    this.listeners = new Set();
+    try {
+      this.cube = new Cube3D(this.$('stCanvas'), { onTurn: (m, a) => this.userMove(m, a) });
+    } catch {
+      this.$('stTitle').textContent = '這個瀏覽器無法顯示 3D';
+      this.$('stNote').textContent = '請開啟 WebGL 或換用 Chrome、Safari、Edge。公式與圖解仍可閱讀。';
+      this.broken = true;
+    }
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.i !== undefined) { this.pause(); this.seek(+b.dataset.i, true); return; }
+      const f = { reset: () => this.reset(), prev: () => this.step(-1), next: () => this.step(1), play: () => this.toggle(), speed: () => this.cycleSpeed(), flip: () => this.flip(), abc: () => this.toggleLabels(), mix: () => this.free(true) }[b.dataset.act];
+      if (f) f();
+    });
+    this.paintSpeed();
+    this.load({ title: '', alg: '' });
+  }
+
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+
+  emit() { this.listeners.forEach((f) => f(this)); }
+
+  /* 載入內容
+     size 2|3、base 起始握法、state 直接給狀態、setup 從 base 先做的公式
+     alg 或 stages[{title,note,moves,mask}]；沒給 state/setup 時，起始狀態 = 公式的反向 */
+  load(d) {
+    this.pause();
+    this.demo = d;
+    const size = d.size || 3;
+    const base = applyMoves(solved(), parseAlg(d.base ?? 'z2'));
+    const stages = d.stages || [{ title: d.title, note: d.note, moves: parseAlg(d.alg || ''), mask: d.mask }];
+    this.moves = [];
+    this.stages = stages.map((s) => {
+      const from = this.moves.length;
+      this.moves.push(...s.moves);
+      return { ...s, from, to: this.moves.length };
+    });
+    let start;
+    if (d.state) start = Uint8Array.from(d.state);
+    else if (d.setup !== undefined) start = applyMoves(base, parseAlg(d.setup));
+    else start = applyMoves(base, invertMoves(this.moves));
+    this.states = [start];
+    for (const m of this.moves) this.states.push(applyMove(this.states[this.states.length - 1], m));
+    this.size = size;
+    this.base = base;
+    this.strips = size === 3 || !d.state;
+    this.i = 0;
+    this.freeMode = Boolean(d.free);
+    this.hidden = Boolean(d.hidden);
+    this.shown = -1;
+    if (!this.broken) {
+      this.cube.cancel();
+      this.cube.setSize(size);
+      if (d.labels !== undefined) this.setLabels(d.labels);
+      this.cube.setState(start);
+    }
+    this.$('stDone').hidden = true;
+    this.sync(true);
+    if (d.play) this.play();
+  }
+
+  // 目前步數所屬的階段
+  stageAt(i) {
+    let k = this.stages.findIndex((s) => i < s.to);
+    if (k < 0) k = this.stages.length - 1;
+    return k;
+  }
+
+  sync(force) {
+    const k = this.stageAt(this.i);
+    const s = this.stages[k];
+    if (force || k !== this.shown) {
+      this.shown = k;
+      this.$('stTitle').textContent = this.hidden ? '這是哪一種？' : s.title || '';
+      this.$('stNote').textContent = this.hidden ? '先看出狀況，再想公式。' : s.note || '';
+      this.$('stTrack').innerHTML = this.hidden ? '<button type="button" class="reveal" id="stReveal">看答案</button>'
+        : s.moves.length ? tokensHtml(s.moves, this.states[s.from], { strips: this.strips, from: s.from })
+          : `<span class="hint">${this.freeMode ? '拖曳方塊的一層來轉動，拖曳空白處轉視角。' : ''}</span>`;
+      const rv = this.$('stReveal');
+      if (rv) rv.onclick = (e) => { e.stopPropagation(); this.hidden = false; this.sync(true); };
+      const name = s.mask || s.focus || this.demo.mask;
+      const inv = new Uint8Array(54);
+      (s.base || this.base).forEach((id, pos) => { inv[id] = pos; });
+      const fn = typeof name === 'function' ? name : MASKS[name];
+      if (!this.broken) this.cube.setMask(fn && name !== 'all' ? (id) => fn(inv[id]) : null);
+    }
+    this.$('stTrack').querySelectorAll('.mv').forEach((b) => {
+      const n = +b.dataset.i;
+      b.classList.toggle('done', n <= this.i);
+      b.classList.toggle('now', n === this.i + 1);
+    });
+    const now = this.$('stTrack').querySelector('.now') || this.$('stTrack').querySelector('.done:last-of-type');
+    if (now) { const t = this.$('stTrack'); const y = now.offsetTop - t.clientHeight / 2 + now.offsetHeight / 2; if (Math.abs(t.scrollTop - y) > 8) t.scrollTop = y; }
+    this.emit();
+  }
+
+  get ms() { return SPEEDS[this.speed][1]; }
+
+  paintSpeed() { this.root.querySelector('[data-act=speed]').textContent = SPEEDS[this.speed][0]; }
+
+  cycleSpeed() {
+    this.speed = (this.speed + 1) % SPEEDS.length;
+    try { localStorage.setItem('cube.speed', this.speed); } catch { /* 忽略 */ }
+    this.paintSpeed();
+  }
+
+  setPlayIcon(on) {
+    const b = this.root.querySelector('[data-act=play]');
+    b.innerHTML = icon(on ? 'pause' : 'play');
+    b.setAttribute('aria-label', on ? '暫停' : '播放');
+  }
+
+  async play() {
+    if (this.broken || this.playing || !this.moves.length) return;
+    if (this.hidden) { this.hidden = false; this.sync(true); }
+    if (this.i >= this.moves.length) this.seek(0);
+    const run = (this.playing = {});
+    this.setPlayIcon(true);
+    await new Promise((r) => setTimeout(r, 260));
+    while (this.playing === run && this.i < this.moves.length) {
+      const k = this.stageAt(this.i);
+      const m = this.moves[this.i];
+      const ok = await this.cube.play(m, this.ms);
+      if (!ok || this.playing !== run) return;
+      this.i++;
+      if (this.stageAt(this.i) !== k && this.i < this.moves.length) { this.sync(); await new Promise((r) => setTimeout(r, this.ms * 1.2)); }
+      this.sync();
+      this.celebrate();
+      await new Promise((r) => setTimeout(r, this.ms * 0.12));
+    }
+    if (this.playing === run) this.pause();
+  }
+
+  pause() { this.playing = null; this.setPlayIcon(false); }
+
+  toggle() { if (this.playing) this.pause(); else this.play(); }
+
+  reset() { this.pause(); if (this.freeMode && this.origin) { this.load(this.origin); return; } this.seek(0); }
+
+  seek(i) {
+    if (this.broken) { this.i = i; this.sync(); return; }
+    this.cube.cancel();
+    this.i = Math.max(0, Math.min(this.moves.length, i));
+    this.cube.setState(this.states[this.i]);
+    this.$('stDone').hidden = true;
+    this.sync();
+  }
+
+  async step(dir) {
+    this.pause();
+    if (this.broken) return;
+    this.cube.finish();
+    if (this.hidden) { this.hidden = false; this.sync(true); }
+    if (dir > 0 && this.i < this.moves.length) {
+      const m = this.moves[this.i++];
+      this.sync();
+      await this.cube.play(m, Math.min(this.ms, 380));
+      this.celebrate();
+    } else if (dir < 0 && this.i > 0) {
+      const m = this.moves[--this.i];
+      this.$('stDone').hidden = true;
+      if (this.freeMode) { this.moves.pop(); this.states.pop(); this.stages[0].moves = this.moves; this.stages[0].to = this.moves.length; }
+      this.sync(this.freeMode);
+      this.cube.play(mk(m.base, 4 - m.turns), Math.min(this.ms, 380));
+    }
+  }
+
+  // 使用者自己轉：若剛好是示範的下一步就跟著前進，否則切換成自由模式
+  async userMove(m, angle = 0) {
+    this.pause();
+    this.cube.finish();
+    const want = this.moves[this.i];
+    if (!this.freeMode && want && want.base === m.base && want.turns === m.turns) {
+      this.i++;
+      this.sync();
+      await this.cube.play(m, 200, angle);
+      this.celebrate();
+      return;
+    }
+    if (!this.freeMode) {
+      const origin = this.demo;
+      const s = this.states[this.i];
+      this.load({ size: this.size, base: this.demo.base, state: s, alg: '', title: '自由轉動', note: '已離開示範。按左下角的重來就能回去。', free: true, mask: this.demo.stages ? undefined : this.demo.mask });
+      this.origin = origin;
+    }
+    this.moves.push(m);
+    this.states.push(applyMove(this.states[this.states.length - 1], m));
+    this.stages[0].moves = this.moves;
+    this.stages[0].to = this.moves.length;
+    this.i = this.moves.length;
+    this.shown = -1;
+    this.sync(true);
+    await this.cube.play(m, 200, angle);
+    this.celebrate();
+  }
+
+  celebrate() {
+    const done = this.i === this.moves.length && this.moves.length > 0 && isSolved(this.states[this.i], this.size) && !isSolved(this.states[0], this.size);
+    this.$('stDone').hidden = !done;
+  }
+
+  // 自由模式；mix = 先隨機打亂
+  free(mix) {
+    const bases = this.size === 2 ? 'URF' : 'URFDLB';
+    const ms = [];
+    while (mix && ms.length < (this.size === 2 ? 11 : 22)) {
+      const b = bases[Math.floor(Math.random() * bases.length)];
+      if (ms.length && ms[ms.length - 1].base === b) continue;
+      ms.push(mk(b, 1 + Math.floor(Math.random() * 3)));
+    }
+    const origin = this.freeMode ? this.origin : this.demo;
+    this.load({ size: this.size, base: '', state: applyMoves(solved(), ms), alg: '', title: mix ? '換你來轉' : '自由轉動', note: '拖曳方塊的一層就能轉。也可以按鍵盤 R U F L D B，加 Shift 是逆時針。', free: true });
+    this.origin = origin;
+  }
+
+  flip() {
+    const b = this.root.querySelector('[data-act=flip]');
+    const on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', on);
+    if (!this.broken) this.cube.flipView(on);
+  }
+
+  setLabels(kind) {
+    this.root.querySelector('[data-act=abc]').setAttribute('aria-pressed', Boolean(kind));
+    if (!this.broken) this.cube.setLabels(kind);
+  }
+
+  toggleLabels() { this.setLabels(this.broken || this.cube.labels ? null : 'both'); }
+
+  key(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === 'ArrowRight') { this.step(1); return true; }
+    if (e.key === 'ArrowLeft' || e.key === 'Backspace') { this.step(-1); return true; }
+    if (e.key === ' ') { this.toggle(); return true; }
+    const k = e.key.toLowerCase();
+    if (this.broken || !(this.size === 2 ? 'urfdlbxyz' : 'urfdlbmesxyz').includes(k) || k.length !== 1) return false;
+    this.userMove(mk('xyz'.includes(k) ? k : k.toUpperCase(), e.shiftKey ? 3 : 1));
+    return true;
+  }
+}
