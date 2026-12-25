@@ -10,12 +10,13 @@ import * as methods from './pages/methods.js';
 import * as two from './pages/two.js';
 import * as solver from './pages/solver.js';
 import * as timer from './pages/timer.js';
+import * as tips from './pages/tips.js';
 
-const PAGES = { start, basics, beginner, cfop, two, blind, methods, algs, solver, timer };
-const LESSONS = ['basics', 'beginner', 'cfop', 'two', 'blind', 'methods'];
+const PAGES = { start, basics, beginner, cfop, two, blind, methods, tips, algs, solver, timer };
+const LESSONS = ['basics', 'beginner', 'cfop', 'two', 'blind', 'methods', 'tips'];
 const TOOLS = ['algs', 'solver', 'timer'];
-const FOLLOW = ['basics', 'beginner', 'cfop', 'two', 'blind']; // 捲到哪一節，方塊就擺成那一節
-const ALIAS = { '2look': 'algs', f2l: 'algs', oll: 'algs', pll: 'algs', cll: 'algs', ortega: 'algs' };
+const FOLLOW = ['basics', 'beginner', 'cfop', 'two', 'blind', 'tips']; // 捲到哪一節，方塊就擺成那一節
+const ALIAS = { '2look': 'algs', f2l: 'algs', oll: 'algs', pll: 'algs', cll: 'algs', ortega: 'algs', match: 'timer' };
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -144,7 +145,7 @@ function route(first) {
     contents(key === 'algs' ? algs.current() : key);
     if (first !== true) main.focus({ preventScroll: true });
     if (y === undefined && hash === base) scrollTo(0, 0);
-  } else if (key === 'algs' && ALIAS[base] && base !== algs.current()) algs.show(base);
+  } else if (key === 'timer' || (key === 'algs' && ALIAS[base] && base !== algs.current())) PAGES[key].show(base);
   if (y !== undefined) scrollTo(0, y); else if (hash !== base) document.getElementById(hash)?.scrollIntoView();
   where();
 }

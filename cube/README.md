@@ -33,6 +33,15 @@ node cube/tests/verify.mjs [次數]
 - 版面有三種：左右並排、上下排列（直式手機）、橫拿手機。斷點條件在 `css/style.css`，要和 `js/ui.js` 的 `stacked()` 一致。
 - 學習進度、塗色、成績都存在瀏覽器的 localStorage，鍵名開頭是 `cube.`。
 
+## 計時規則
+
+比賽模式依 WCA 規則（2026-04-01 與 2027-01-02 兩版）。改規則時看這兩處：
+
+- `js/core/times.js`：觀察判罰、+2、捨去與平均的算法，由 `tests/verify.mjs` 檢查。
+- `js/pages/mat.js`：全螢幕計時器的流程（觀察 → 雙手按住 → 放開開始 → 雙手停止 → 判定）。
+
+訣竅頁的公式與步數寫在 `js/data/tips.js`，文字裡的說法也由 `tests/verify.mjs` 檢查。
+
 ## 結構
 
 | 位置 | 用途 |

@@ -80,3 +80,10 @@ export function compute(req) {
   });
 }
 export { parseAlg };
+
+// 計時中不讓螢幕自動關閉；回傳解除函式
+export function awake() {
+  let lock = null; let off = false;
+  navigator.wakeLock?.request('screen').then((l) => { if (off) l.release(); else lock = l; }, () => { /* 不支援或省電模式：照常計時 */ });
+  return () => { off = true; lock?.release().catch(() => {}); lock = null; };
+}
