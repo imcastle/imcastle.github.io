@@ -51,9 +51,11 @@ function studio(renderer) {
 }
 
 export class Cube3D {
-  constructor(canvas, { onTurn } = {}) {
+  constructor(canvas, { onTurn, onPick } = {}) {
     this.canvas = canvas;
     this.onTurn = onTurn || (() => {});
+    this.onPick = onPick || (() => {});
+    this.colors = null; // 塗色模式：54 格的顏色（-1 = 還沒塗），此時只能點貼紙和轉視角
     this.size = 3;
     this.state = solved();
     this.mask = null;
@@ -178,6 +180,7 @@ export class Cube3D {
 
   paint() {
     for (const s of this.stickers) {
+      if (this.colors) { s.mesh.material = this.mats.full[this.colors[s.i]] || this.mats.off; s.label.visible = false; continue; }
       const v = this.state[s.i];
       const lvl = this.mask ? this.mask(v) : 2;
       const c = colorOf(v);
@@ -278,6 +281,8 @@ export class Cube3D {
     const w = box.clientWidth; const h = box.clientHeight;
     if (!w || !h) return;
     this.w = w; this.h = h;
+    this.mini = Math.round(Math.max(84, Math.min(w, h) * 0.24));
+    box.style.setProperty('--mini', this.mini + 6 + 'px');
     this.renderer.setSize(w, h, false);
     this.draw();
   }
@@ -309,7 +314,7 @@ export class Cube3D {
     this.rig.rotation.set(0, yaw, pitch < 0 ? Math.PI : 0, 'YXZ');
     r.render(this.scene, this.cam);
     if (this.back) {
-      const s = Math.round(Math.max(84, Math.min(this.w, this.h) * 0.24));
+      const s = this.mini;
       this.backCam.aspect = 1;
       this.place(this.backCam, yaw + Math.PI, -pitch, 11.6);
       this.shadow.visible = false;
@@ -357,6 +362,7 @@ export class Cube3D {
       this.viewAnim = null;
       if (live.size > 1) { if (d && d.axis !== undefined) { this.release(); this.draw(); } d = { orbit: true, x: e.clientX, y: e.clientY, id: e.pointerId }; return; }
       const h = this.hit(e);
+      if (this.colors) { d = { orbit: true, pick: h, x: e.clientX, y: e.clientY, id: e.pointerId }; return; }
       d = h && e.button === 0 ? { h, x: e.clientX, y: e.clientY, id: e.pointerId } : { orbit: true, x: e.clientX, y: e.clientY, id: e.pointerId };
       if (h) this.finish();
     });
@@ -364,6 +370,8 @@ export class Cube3D {
       if (!d || e.pointerId !== d.id) return;
       const dx = e.clientX - d.x; const dy = e.clientY - d.y;
       if (d.orbit) {
+        if (d.pick && Math.hypot(dx, dy) < 9) return;
+        d.pick = null;
         this.view.yaw -= dx * 0.009;
         this.view.pitch = Math.max(-1.45, Math.min(1.45, this.view.pitch + dy * 0.009));
         d.x = e.clientX; d.y = e.clientY;
@@ -396,6 +404,7 @@ export class Cube3D {
       if (!d || e.pointerId !== d.id) return;
       const g = d;
       d = null;
+      if (g.pick && e.type === 'pointerup') this.onPick(STICKERS.findIndex((s) => s.pos.join() === g.pick.cell.join() && s.n.join() === g.pick.n.join()));
       if (g.axis === undefined) return;
       const q = Math.abs(g.angle) > 0.38 ? Math.sign(g.angle) * Math.max(1, Math.round(Math.abs(g.angle) / HALF)) : 0;
       this.release();

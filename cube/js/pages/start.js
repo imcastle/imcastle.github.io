@@ -1,22 +1,35 @@
-import { stageList, compute } from '../ui.js';
+import { stageList, compute, store, esc } from '../ui.js';
 import { applyMoves, solved } from '../core/cube.js';
 import { parseAlg, countSTM, algStr } from '../core/alg.js';
+import { progress } from './beginner.js';
 
 export const name = '首頁';
 const SCRAMBLE = "D L2 B2 R2 D B2 D' F2 D F2 R' D U' L' F U L2 R2 F' U2 L U'";
 
 const WAYS = [
-  ['beginner', '完全不會解', '層先法七個步驟，只要記四條公式。', '從這裡開始'],
+  ['basics', '看不懂 R U R′ U′', '先認識方塊的構造、轉動代號和基本手法。', '基礎'],
   ['cfop', '會解，想變快', 'CFOP：十字、F2L、OLL、PLL，先學二步法再補完整公式。', '速解'],
   ['two', '手上是 2×2', '層先、Ortega、CLL 三種解法，由淺入深。', '2×2'],
   ['blind', '想蒙眼解', '編碼、記憶、Old Pochmann 與 M2，附記憶練習。', '盲解'],
   ['methods', '想看別的解法', 'Roux、ZZ、Petrus 用同一個打亂示範給你比較。', '各種解法'],
-  ['solver', '這顆解不回來了', '塗上顏色，選一種解法，跟著 3D 方塊一步一步轉。', '解題器'],
+  ['algs', '要背公式', 'F2L、OLL、PLL、CLL 圖鑑，可以標記學會、隨機抽考。', '公式圖鑑'],
+  ['timer', '練到更快', '隨機打亂、計時，自動算五次與十二次平均。', '計時'],
 ];
+
+// 第一次來給入門按鈕；看過課程就接著上次的地方
+function go() {
+  const last = store.get('last', null);
+  const n = progress();
+  const main = last && /^[a-z0-9-]+$/.test(last.hash)
+    ? `<a class="btn pri big" href="#${last.hash}"><span>繼續：${esc(last.page)}${last.part ? `・${esc(last.part)}` : ''}</span></a>`
+    : '<a class="btn pri big" href="#beginner">從零開始學 3×3</a>';
+  return `<div class="row cta">${main}<a class="btn big" href="#solver">解我手上這顆</a></div>${n ? `<p class="note">3×3 入門已學會 ${n}／7 步。</p>` : ''}`;
+}
 
 export const html = () => `
 <h1>魔術方塊，轉給你看</h1>
-<p class="lead">3×3、2×2、盲解和各種速解法。每一條公式都能在旁邊的 3D 方塊上播放、倒退、放慢，也可以直接用手指或滑鼠跟著轉。</p>
+<p class="lead">3×3、2×2、盲解和各種速解法。每一條公式都能在 3D 方塊上播放、倒退、放慢，也可以自己動手轉。</p>
+${go()}
 <ul class="ways">${WAYS.map(([k, t, d, a]) => `<li><a href="#${k}"><b>${t}</b><span>${d}</span><em>${a}</em></a></li>`).join('')}</ul>
 <h2>正在示範：用 CFOP 解一顆打亂的方塊</h2>
 <p>打亂公式 <span class="alg">${SCRAMBLE.replace(/'/g, '′')}</span>。點任何一段，方塊就從那裡開始轉。</p>

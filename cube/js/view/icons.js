@@ -6,6 +6,8 @@ const P = {
   reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M7.2 2.8v4.1H3.1"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   dice: '<rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/>',
+  replay: '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M16.8 2.8v4.1h4.1"/>',
+  up: '<path d="M6 14.5l6-6 6 6"/>',
   back: '<path d="M4 12h12a4 4 0 0 1 0 8h-3"/><path d="M8 7.5 3.5 12 8 16.5"/>',
   check: '<path d="M5 12.5 10 17.5 19.5 7"/>',
   abc: '<path d="M3 17 7 7l4 10M4.4 13.8h5.2"/><path d="M14 7v10h3.2a2.8 2.8 0 0 0 0-5.4H14h2.8a2.3 2.3 0 0 0 0-4.6z"/>',

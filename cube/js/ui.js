@@ -18,6 +18,28 @@ export const register = (d) => { const key = 'd' + ++seq; DEMOS.set(key, d); ret
 export const getDemo = (key) => DEMOS.get(key);
 export const clearDemos = () => { DEMOS.clear(); };
 
+// 直式手機的上下排列版面（條件要和 style.css 一致）
+export const stacked = () => matchMedia('(max-width:900px) and (min-height:501px), (max-width:600px)').matches;
+
+// 底部提示；給 undo 就會出現「復原」
+let toastTimer;
+export function toast(text, undo) {
+  document.querySelector('#toast')?.remove();
+  const el = document.createElement('div');
+  el.id = 'toast';
+  el.setAttribute('role', 'status');
+  el.textContent = text;
+  if (undo) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = '復原';
+    b.onclick = () => { el.remove(); undo(); };
+    el.append(b);
+  }
+  document.body.append(el);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.remove(), 7000);
+}
+
 // 階段清單，與舞台進度同步
 export function stageList(el, stages, stage) {
   el.innerHTML = stages.map((s, i) => `<li data-k="${i}"><button type="button"><span class="t">${esc(s.title)}</span><span class="n">${countSTM(s.moves) || ''}</span><span class="alg">${esc(pretty(algStr(s.moves)))}</span></button></li>`).join('');

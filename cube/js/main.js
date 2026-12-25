@@ -1,5 +1,5 @@
 import { Stage } from './view/stage.js';
-import { getDemo, clearDemos } from './ui.js';
+import { getDemo, clearDemos, store, icon, esc } from './ui.js';
 import * as start from './pages/start.js';
 import * as basics from './pages/basics.js';
 import * as beginner from './pages/beginner.js';
@@ -11,22 +11,26 @@ import * as two from './pages/two.js';
 import * as solver from './pages/solver.js';
 import * as timer from './pages/timer.js';
 
-const PAGES = { start, basics, beginner, cfop, algs, two, blind, methods, solver, timer };
-const NAV = Object.entries(PAGES).filter(([k]) => k !== 'start');
+const PAGES = { start, basics, beginner, cfop, two, blind, methods, algs, solver, timer };
+const LESSONS = ['basics', 'beginner', 'cfop', 'two', 'blind', 'methods'];
+const TOOLS = ['algs', 'solver', 'timer'];
+const FOLLOW = ['basics', 'beginner', 'cfop', 'two', 'blind']; // 捲到哪一節，方塊就擺成那一節
 const ALIAS = { '2look': 'algs', f2l: 'algs', oll: 'algs', pll: 'algs', cll: 'algs', ortega: 'algs' };
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
-$('#nav').innerHTML = NAV.map(([k, p]) => `<a href="#${k}">${p.name}</a>`).join('');
+const link = (k) => `<a href="#${k}">${PAGES[k].name}</a>`;
+$('#nav').innerHTML = `${LESSONS.map(link).join('')}<i></i>${TOOLS.map(link).join('')}`;
 const stage = new Stage($('#stage'));
 
-// 手機版：可以把方塊收起來專心看文字
-const fold = document.createElement('button');
-fold.id = 'fold'; fold.type = 'button'; fold.textContent = '收起';
-fold.onclick = () => { fold.textContent = document.body.classList.toggle('folded') ? '展開' : '收起'; measure(); };
-$('#stage').append(fold);
-const measure = () => document.documentElement.style.setProperty('--st', $('#stage').offsetHeight + 'px');
+// 固定在上方的元件有多高，跳到段落時才不會被蓋住
+const measure = () => {
+  const css = document.documentElement.style;
+  css.setProperty('--st', $('#stage').offsetHeight + 'px');
+  css.setProperty('--toc', ($('#main .toc')?.offsetHeight || 0) + 'px');
+};
 new ResizeObserver(measure).observe($('#stage'));
+new ResizeObserver(measure).observe(main);
 
 const FOOT = `<footer><p>所有公式都由程式逐條驗證，解題結果在顯示前會先模擬一次確認能復原。</p>
 <p>延伸閱讀（英文）：<a href="https://www.speedsolving.com/wiki/">Speedsolving Wiki</a>、<a href="https://jperm.net/">J Perm</a>、<a href="https://ruwix.com/">Ruwix</a>、<a href="https://www.worldcubeassociation.org/">世界方塊協會 WCA</a></p>
@@ -34,47 +38,144 @@ const FOOT = `<footer><p>所有公式都由程式逐條驗證，解題結果在�
 
 let leave = null;
 let current = '';
-function route() {
-  const hash = decodeURIComponent(location.hash.slice(1));
-  const key = PAGES[hash] ? hash : ALIAS[hash] || 'start';
-  if (hash && hash !== 'start' && !PAGES[hash] && !ALIAS[hash]) { // 頁內錨點
-    if (current) return;
-  }
-  const same = key === current;
-  if (same && key === 'algs') { PAGES.algs.show(hash); return; }
-  if (leave) leave();
-  leave = null;
-  current = key;
-  clearDemos();
-  document.body.dataset.page = key;
-  document.title = key === 'start' ? '方塊教室' : `${PAGES[key].name}｜方塊教室`;
-  document.querySelectorAll('#nav a').forEach((a) => {
-    const on = a.hash === '#' + key;
-    if (on) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ block: 'nearest', inline: 'center' }); } else a.removeAttribute('aria-current');
+
+/* ---- 頁內目錄：標題加上 data-s 就會列入 ---- */
+let sections = [];
+let here = -1;
+function contents(base) {
+  main.querySelector('.toc')?.remove();
+  sections = [...main.querySelectorAll('[data-s]')];
+  here = null;
+  if (sections.length > 1) {
+    sections.forEach((h, i) => { h.id = `${base}-${i + 1}`; });
+    sections[0].insertAdjacentHTML('beforebegin', `<nav class="toc" aria-label="本頁目錄">${sections.map((h) => `<a href="#${h.id}">${esc(h.dataset.s)}</a>`).join('')}</nav>`);
+  } else sections = [];
+  marks();
+  measure();
+  where();
+}
+// 已完成的步驟打勾
+function marks() {
+  main.querySelectorAll('.toc a').forEach((a, i) => a.classList.toggle('ok', 'done' in sections[i].dataset));
+}
+function where() {
+  let top = $('#bar').offsetHeight + (getComputedStyle($('#layout')).display === 'block' ? $('#stage').offsetHeight : 0);
+  top += (innerHeight - top) * 0.4;
+  let i = -1;
+  if (scrollY > 40) sections.forEach((h, k) => { if (h.getBoundingClientRect().top < top) i = k; });
+  if (i === here) return;
+  here = i;
+  const toc = main.querySelector('.toc');
+  toc?.querySelectorAll('a').forEach((a, k) => {
+    if (k !== i) { a.removeAttribute('aria-current'); return; }
+    a.setAttribute('aria-current', 'true');
+    toc.scrollLeft = a.offsetLeft - (toc.clientWidth - a.offsetWidth) / 2;
   });
-  stage.setLabels(null);
-  main.innerHTML = PAGES[key].html(hash) + FOOT;
-  leave = PAGES[key].init(main, stage, hash) || null;
-  scrollTo(0, 0);
+  label();
+  if (LESSONS.includes(current)) store.set('last', { hash: i < 0 ? current : sections[i].id, page: PAGES[current].name, part: i < 0 ? '' : sections[i].dataset.s });
+}
+function label() {
+  $('#where').textContent = current === 'start' ? '選單' : PAGES[current].name + (sections[here] ? `・${sections[here].dataset.s}` : '');
 }
 
-main.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-demo]');
-  if (!b) return;
+// 方塊閒著的時候，換成目前這一節的第一個示範
+let shown = -1;
+function follow() {
+  if (!FOLLOW.includes(current) || here < 0 || here === shown) return;
+  if (stage.playing || stage.demo.hold || (stage.i > 0 && (stage.freeMode || stage.i < stage.moves.length))) return;
+  shown = here;
+  const all = [...main.querySelectorAll('[data-s],[data-demo]')];
+  const at = all.indexOf(sections[here]);
+  const end = here + 1 < sections.length ? all.indexOf(sections[here + 1]) : all.length;
+  const mine = all.slice(at + 1, end).filter((x) => x.dataset.demo);
+  if (mine.length && !mine.some((x) => x.hasAttribute('aria-current'))) show(mine[0], false);
+}
+
+/* ---- 示範按鈕 ---- */
+let active = null;
+function show(b, play) {
   const d = getDemo(b.dataset.demo);
   if (!d) return;
-  main.querySelectorAll('[aria-current]').forEach((x) => x.removeAttribute('aria-current'));
+  if (play && active === b && stage.demo.src === d && d.alg) { stage.toggle(); return; }
+  main.querySelectorAll('[data-demo][aria-current]').forEach((x) => x.removeAttribute('aria-current'));
+  mark('play');
+  active = b;
   b.setAttribute('aria-current', 'true');
-  if (document.body.classList.contains('folded')) fold.click();
-  stage.load({ labels: null, ...d, play: d.play ?? true });
+  if (play) stage.fold(false);
+  stage.load({ labels: null, ...d, src: d, play: play && (d.play ?? true), quiet: !play });
+}
+function mark(ic) {
+  const go = active?.querySelector('.go');
+  if (go && go.dataset.ic !== ic) { go.dataset.ic = ic; go.innerHTML = icon(ic); }
+}
+stage.on(() => {
+  if (!active) return;
+  if (stage.demo.src !== getDemo(active.dataset.demo)) { mark('play'); active.removeAttribute('aria-current'); active = null; return; }
+  mark(stage.playing ? 'pause' : stage.moves.length && stage.i >= stage.moves.length ? 'replay' : 'play');
+});
+main.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-demo]');
+  if (b) { shown = here; show(b, true); }
 });
 
+/* ---- 路由 ---- */
+history.scrollRestoration = 'manual';
+const keep = () => { try { history.replaceState({ y: scrollY }, ''); } catch { /* 無法記錄就從頁首開始 */ } };
+const pageOf = (h) => (PAGES[h] ? h : ALIAS[h]);
+function route(first) {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const base = pageOf(hash) ? hash : hash.replace(/-\d+$/, '');
+  if (hash && !pageOf(base) && current) return; // 頁內錨點（例如「跳到內容」）
+  const key = pageOf(base) || 'start';
+  const y = history.state?.y;
+  if (key !== current) {
+    if (leave) leave();
+    leave = null;
+    active = null;
+    shown = -1;
+    current = key;
+    clearDemos();
+    document.body.dataset.page = key;
+    document.title = key === 'start' ? '方塊教室' : `${PAGES[key].name}｜方塊教室`;
+    document.querySelectorAll('#nav a').forEach((a) => (a.hash === '#' + key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    stage.setLabels(null);
+    main.innerHTML = PAGES[key].html(base) + FOOT;
+    leave = PAGES[key].init(main, stage, base) || null;
+    contents(key === 'algs' ? algs.current() : key);
+    if (first !== true) main.focus({ preventScroll: true });
+    if (y === undefined && hash === base) scrollTo(0, 0);
+  } else if (key === 'algs' && ALIAS[base] && base !== algs.current()) algs.show(base);
+  if (y !== undefined) scrollTo(0, y); else if (hash !== base) document.getElementById(hash)?.scrollIntoView();
+  where();
+}
+main.addEventListener('sections', (e) => contents(e.detail));
+main.addEventListener('marks', marks);
+
+let tick = 0; let rest;
+addEventListener('scroll', () => {
+  if (!tick) tick = requestAnimationFrame(() => { tick = 0; where(); });
+  clearTimeout(rest);
+  rest = setTimeout(() => { keep(); follow(); }, 160);
+}, { passive: true });
+addEventListener('click', (e) => { if (e.target.closest?.('a[href^="#"]')) keep(); }, true);
+
+/* ---- 選單（窄螢幕） ---- */
+const sheet = $('#sheet');
+$('#menu').onclick = () => {
+  const group = (t, list) => `<h2>${t}</h2><div class="g">${list.map((k) => `<a href="#${k}"${k === current ? ' aria-current="page"' : ''}>${PAGES[k].name}</a>`).join('')}</div>`;
+  sheet.innerHTML = `<div><button type="button" class="close" aria-label="關閉選單">${icon('x')}</button>
+    ${sections.length ? `<h2>這一頁</h2><div class="g sm">${sections.map((h, i) => `<a href="#${h.id}"${i === here ? ' aria-current="true"' : ''}>${esc(h.dataset.s)}</a>`).join('')}</div>` : ''}
+    ${group('教學', LESSONS)}${group('工具', TOOLS)}</div>`;
+  sheet.showModal();
+};
+sheet.onclick = (e) => { if (e.target === sheet || e.target.closest('a,.close')) sheet.close(); };
+
 addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || e.target.closest('input,textarea,select')) return;
+  if (e.defaultPrevented || sheet.open || e.target.closest('input,textarea,select')) return;
   if (document.body.dataset.page === 'timer') return;
   if (e.key === ' ' && e.target.closest('button,a')) return;
   if (stage.key(e)) e.preventDefault();
 });
 addEventListener('hashchange', route);
-route();
+route(true);
 window.cubeStage = stage; // 方便在主控台試玩

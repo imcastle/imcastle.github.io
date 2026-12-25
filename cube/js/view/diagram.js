@@ -105,7 +105,7 @@ export const showLayer = (i) => pieceOf[i].some((j) => j >= 27 && j < 36) || pie
 
 // 展開圖；cell(i) 回傳每格的 SVG 屬性與內容
 const NET = { U: [3, 0], L: [0, 3], F: [3, 3], R: [6, 3], B: [9, 3], D: [3, 6] };
-export function netView(cell, size = 3) {
+export function netView(cell, size = 3, names = false) {
   const n = size;
   const u = 30;
   const k = n === 3 ? 1 : 1.5;
@@ -120,6 +120,10 @@ export function netView(cell, size = 3) {
       const w = u * k - 4;
       const c = cell(p);
       s += `<g ${c.attr || ''}><rect x="${x}" y="${y}" width="${w}" height="${w}" rx="4.5" fill="${c.fill}"${c.ring ? ' stroke="#f4b4c5" stroke-width="4"' : ''}/>${c.text ? `<text x="${x + w / 2}" y="${y + w / 2 + 5.2}" text-anchor="middle" font-size="15" font-weight="700" fill="${c.ink || INK}">${c.text}</text>` : ''}</g>`;
+    }
+    if (names) {
+      const cx = ox * u + gx + 1.5 * u; const cy = oy * u + gy + 1.5 * u;
+      s += `<g pointer-events="none"><circle cx="${cx}" cy="${cy}" r="10.5" fill="${INK}"/><text x="${cx}" y="${cy + 4.8}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">${'上右前下左後'[fi]}</text></g>`;
     }
   });
   return s + '</svg>';

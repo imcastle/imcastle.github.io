@@ -1,16 +1,16 @@
-// 右側（手機在上方）的固定舞台：一顆 3D 方塊＋公式播放器，全站共用。
+// 固定舞台（寬螢幕在左側、直式手機在上方）：一顆 3D 方塊＋公式播放器，全站共用。
 import { solved, applyMove, applyMoves, colorOf, isSolved } from '../core/cube.js';
 import { parseAlg, invertMoves, moveStr, mk } from '../core/alg.js';
-import { Cube3D } from './cube3d.js';
 import { MASKS } from './masks.js';
 import { HEX } from './colors.js';
 import { icon } from './icons.js';
+import { describe } from './words.js';
 
 const TURN_FACE = { M: 'L', E: 'D', S: 'F', x: 'R', y: 'U', z: 'F' };
 const CENTER = { U: 4, R: 13, F: 22, D: 31, L: 40, B: 49 };
-const SPEEDS = [['慢', 900], ['中', 480], ['快', 230], ['極速', 110]];
+const SPEEDS = [['慢速', 900], ['中速', 480], ['快速', 230], ['極速', 110]];
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const pretty = (s) => s.replace(/'/g, '′');
+export const pretty = (s) => s.replace(/'/g, '′').replace(/\)(\d)/g, ')×$1');
 
 // 公式 → 轉動代號方塊（底部色條 = 當下被轉那一面的中心顏色）
 export function tokensHtml(moves, state, { strips = true, from = 0 } = {}) {
@@ -31,41 +31,75 @@ export class Stage {
   constructor(root) {
     this.root = root;
     root.innerHTML = `
-      <div class="st-head"><h2 id="stTitle"></h2><p id="stNote" aria-live="polite"></p></div>
-      <div class="st-view"><canvas id="stCanvas" aria-label="可轉動的 3D 魔術方塊"></canvas><span class="st-back-tag">背面</span>
+      <div class="st-head"><h2 id="stTitle"></h2><span class="st-side"><span class="st-count" id="stCount"></span><button type="button" class="st-back" id="stOrigin" data-act="origin" hidden>回到示範</button><button type="button" id="fold" data-act="fold" aria-expanded="true" aria-label="收起方塊">${icon('up')}</button></span><p id="stNote" aria-live="polite"></p></div>
+      <div class="st-view"><canvas id="stCanvas" aria-label="可轉動的 3D 魔術方塊"></canvas>
+        <button type="button" class="st-mini" data-act="flip" aria-pressed="false"><span>看背面</span></button>
+        <p class="st-msg" id="stMsg">正在載入 3D 方塊…</p>
+        <p class="st-cap" id="stCap" hidden></p>
         <div class="st-done" id="stDone" hidden>復原完成</div></div>
       <div class="st-track" id="stTrack"></div>
+      <div class="st-quiz" id="stQuiz" hidden><button type="button" data-act="know">會，下一題</button><button type="button" data-act="miss">還不熟，下一題</button><button type="button" data-act="endquiz">結束</button></div>
+      <div class="st-prog" aria-hidden="true"><i id="stProg"></i></div>
       <div class="st-bar">
         <button type="button" data-act="reset" title="回到開頭" aria-label="回到開頭">${icon('reset')}</button>
         <button type="button" data-act="prev" title="上一步" aria-label="上一步">${icon('prev')}</button>
         <button type="button" data-act="play" class="big" title="播放" aria-label="播放">${icon('play')}</button>
         <button type="button" data-act="next" title="下一步" aria-label="下一步">${icon('next')}</button>
-        <button type="button" data-act="speed" class="txt" title="播放速度"></button>
+        <button type="button" data-act="speed" class="txt" title="切換播放速度"></button>
         <span class="gap"></span>
-        <button type="button" data-act="flip" title="翻看背面" aria-label="翻看背面" aria-pressed="false">${icon('eye')}</button>
-        <button type="button" data-act="abc" title="顯示盲解編碼" aria-label="顯示盲解編碼" aria-pressed="false">${icon('abc')}</button>
-        <button type="button" data-act="mix" title="隨機打亂，自己玩" aria-label="隨機打亂">${icon('dice')}</button>
+        <button type="button" data-act="more" class="txt" id="stMoreBtn" aria-expanded="false" aria-controls="stMore">更多</button>
+      </div>
+      <div class="st-more" id="stMore" hidden>
+        <button type="button" data-act="mix">${icon('dice')}隨機打亂，自己轉</button>
+        <button type="button" data-act="abc" aria-pressed="false">${icon('abc')}<span>顯示盲解字母</span></button>
+        <button type="button" data-act="view">${icon('eye')}視角歸位</button>
+        <p class="keys">鍵盤：空白鍵播放，左右鍵逐步，<br>R L U D F B 轉動，加 Shift 逆時針。</p>
       </div>`;
     this.$ = (id) => root.querySelector('#' + id);
     this.speed = 1;
     try { this.speed = Math.min(3, Math.max(0, +(localStorage.getItem('cube.speed') ?? 1))) || 0; } catch { /* 無法儲存時用預設 */ }
     this.listeners = new Set();
-    try {
-      this.cube = new Cube3D(this.$('stCanvas'), { onTurn: (m, a) => this.userMove(m, a) });
-    } catch {
-      this.$('stTitle').textContent = '這個瀏覽器無法顯示 3D';
-      this.$('stNote').textContent = '請開啟 WebGL 或換用 Chrome、Safari、Edge。公式與圖解仍可閱讀。';
-      this.broken = true;
-    }
+    this.cube = null; // 3D 引擎較大，另外載入；載入前文字與按鈕就能先用
+    this.labels = null;
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
       if (b.dataset.i !== undefined) { this.pause(); this.seek(+b.dataset.i, true); return; }
-      const f = { reset: () => this.reset(), prev: () => this.step(-1), next: () => this.step(1), play: () => this.toggle(), speed: () => this.cycleSpeed(), flip: () => this.flip(), abc: () => this.toggleLabels(), mix: () => this.free(true) }[b.dataset.act];
+      const act = b.dataset.act;
+      const f = {
+        reset: () => this.reset(), prev: () => this.step(-1), next: () => this.step(1), play: () => this.toggle(), speed: () => this.cycleSpeed(),
+        flip: () => this.flip(), abc: () => this.toggleLabels(), mix: () => this.free(true), view: () => this.flip(false), origin: () => this.reset(),
+        more: () => this.menu(this.$('stMore').hidden), fold: () => this.fold(),
+        reveal: () => this.reveal(), know: () => this.demo.quiz?.(true), miss: () => this.demo.quiz?.(false), endquiz: () => this.load({ ...this.demo, quiz: null, hidden: false }),
+      }[act];
       if (f) f();
+      if (b.closest('#stMore') && act !== 'abc') this.menu(false);
     });
+    addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#stMore,#stMoreBtn')) this.menu(false); });
     this.paintSpeed();
     this.load({ title: '', alg: '' });
+    // 等課文先畫出來再啟動 3D，初始化會佔住主執行緒
+    const painted = new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    Promise.all([import('./cube3d.js'), painted]).then(([{ Cube3D }]) => {
+      try { this.cube = new Cube3D(this.$('stCanvas'), { onTurn: (m, a) => this.userMove(m, a), onPick: (p) => this.demo.paint?.onPick(p) }); } catch {
+        this.$('stMsg').textContent = '這個瀏覽器沒有開啟 WebGL，無法顯示 3D。公式與圖解仍可閱讀，也可以換用 Chrome、Safari 或 Edge。';
+        return;
+      }
+      this.$('stMsg').remove();
+      this.apply();
+      if (this.want) this.play();
+    }, () => { this.$('stMsg').textContent = '3D 方塊載入失敗，請檢查網路後重新整理。公式與圖解仍可閱讀。'; });
+  }
+
+  // 把目前內容送進 3D 方塊
+  apply() {
+    if (!this.cube) return;
+    this.cube.cancel();
+    this.cube.setSize(this.size);
+    this.cube.labels = this.labels;
+    this.cube.colors = this.demo.paint ? this.demo.paint.colors : null;
+    this.cube.mask = this.mask;
+    this.cube.setState(this.states[this.i]);
   }
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -76,7 +110,9 @@ export class Stage {
      size 2|3、base 起始握法、state 直接給狀態、setup 從 base 先做的公式
      alg 或 stages[{title,note,moves,mask}]；沒給 state/setup 時，起始狀態 = 公式的反向 */
   load(d) {
-    this.pause();
+    this.playing = null;
+    this.want = false;
+    this.origin = null;
     this.demo = d;
     const size = d.size || 3;
     const base = applyMoves(solved(), parseAlg(d.base ?? 'z2'));
@@ -100,14 +136,13 @@ export class Stage {
     this.freeMode = Boolean(d.free);
     this.hidden = Boolean(d.hidden);
     this.shown = -1;
-    if (!this.broken) {
-      this.cube.cancel();
-      this.cube.setSize(size);
-      if (d.labels !== undefined) this.setLabels(d.labels);
-      this.cube.setState(start);
-    }
+    if (d.labels !== undefined) this.setLabels(d.labels);
+    this.$('stNote').setAttribute('aria-live', d.quiet ? 'off' : 'polite');
+    this.root.classList.toggle('still', Boolean(d.still)); // 沒有東西可播時收掉播放列
+    this.menu(false);
     this.$('stDone').hidden = true;
     this.sync(true);
+    this.apply();
     if (d.play) this.play();
   }
 
@@ -121,30 +156,77 @@ export class Stage {
   sync(force) {
     const k = this.stageAt(this.i);
     const s = this.stages[k];
+    const n = this.moves.length;
+    const track = this.$('stTrack');
     if (force || k !== this.shown) {
       this.shown = k;
       this.$('stTitle').textContent = this.hidden ? '這是哪一種？' : s.title || '';
       this.$('stNote').textContent = this.hidden ? '先看出狀況，再想公式。' : s.note || '';
-      this.$('stTrack').innerHTML = this.hidden ? '<button type="button" class="reveal" id="stReveal">看答案</button>'
+      track.innerHTML = this.hidden ? '<button type="button" class="reveal" data-act="reveal">看答案</button>'
         : s.moves.length ? tokensHtml(s.moves, this.states[s.from], { strips: this.strips, from: s.from })
           : `<span class="hint">${this.freeMode ? '拖曳方塊的一層來轉動，拖曳空白處轉視角。' : ''}</span>`;
-      const rv = this.$('stReveal');
-      if (rv) rv.onclick = (e) => { e.stopPropagation(); this.hidden = false; this.sync(true); };
       const name = s.mask || s.focus || this.demo.mask;
       const inv = new Uint8Array(54);
       (s.base || this.base).forEach((id, pos) => { inv[id] = pos; });
       const fn = typeof name === 'function' ? name : MASKS[name];
-      if (!this.broken) this.cube.setMask(fn && name !== 'all' ? (id) => fn(inv[id]) : null);
+      this.mask = fn && name !== 'all' ? (id) => fn(inv[id]) : null;
+      if (this.cube) this.cube.setMask(this.mask);
+      this.$('stOrigin').hidden = !this.origin;
+      this.$('stQuiz').hidden = !this.demo.quiz || this.hidden;
     }
-    this.$('stTrack').querySelectorAll('.mv').forEach((b) => {
-      const n = +b.dataset.i;
-      b.classList.toggle('done', n <= this.i);
-      b.classList.toggle('now', n === this.i + 1);
+    const all = [...track.querySelectorAll('.mv')];
+    all.forEach((b) => {
+      const j = +b.dataset.i;
+      b.classList.toggle('done', j <= this.i);
+      b.classList.toggle('now', j === this.i + 1);
     });
-    const now = this.$('stTrack').querySelector('.now') || this.$('stTrack').querySelector('.done:last-of-type');
-    if (now) { const t = this.$('stTrack'); const y = now.offsetTop - t.clientHeight / 2 + now.offsetHeight / 2; if (Math.abs(t.scrollTop - y) > 8) t.scrollTop = y; }
+    const now = track.querySelector('.now') || all[all.length - 1];
+    if (now) { // 目前這一步保持在看得到的地方：寬螢幕上下捲、手機左右捲
+      track.scrollTop = now.offsetTop - (track.clientHeight - now.offsetHeight) / 2;
+      track.scrollLeft = now.offsetLeft - (track.clientWidth - now.offsetWidth) / 2;
+    }
+    const next = !this.hidden && !this.freeMode && this.moves[this.i];
+    this.$('stCap').hidden = !next;
+    if (next) this.$('stCap').innerHTML = `<b>${pretty(moveStr(next))}</b>${describe(next)}`;
+    this.$('stCount').textContent = n > 1 && !this.hidden && !this.freeMode ? `${this.i} / ${n}` : '';
+    this.$('stProg').style.width = n && !this.freeMode ? `${(this.i / n) * 100}%` : 0;
+    this.buttons();
     this.emit();
   }
+
+  // 按鈕狀態：沒得按的變淡，播完變成重播
+  buttons() {
+    const n = this.moves.length;
+    const set = (act, off) => this.root.querySelector(`.st-bar [data-act=${act}]`).setAttribute('aria-disabled', off);
+    set('reset', !this.i && !this.origin);
+    set('prev', !this.i);
+    set('next', this.i >= n);
+    set('play', !n);
+    const [ic, label] = this.playing ? ['pause', '暫停'] : n && this.i >= n ? ['replay', '重播'] : ['play', '播放'];
+    const b = this.root.querySelector('.st-bar [data-act=play]');
+    if (b.dataset.ic === ic) return;
+    b.dataset.ic = ic;
+    b.innerHTML = icon(ic);
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  }
+
+  repaint() { if (this.cube) this.cube.paint(); }
+
+  menu(open) {
+    this.$('stMore').hidden = !open;
+    this.$('stMoreBtn').setAttribute('aria-expanded', open);
+  }
+
+  // 直式手機可以把方塊收起來，專心看文字
+  fold(on = !document.body.classList.contains('folded')) {
+    document.body.classList.toggle('folded', on);
+    const b = this.$('fold');
+    b.setAttribute('aria-expanded', !on);
+    b.setAttribute('aria-label', on ? '展開方塊' : '收起方塊');
+  }
+
+  reveal() { this.hidden = false; this.sync(true); }
 
   get ms() { return SPEEDS[this.speed][1]; }
 
@@ -156,18 +238,14 @@ export class Stage {
     this.paintSpeed();
   }
 
-  setPlayIcon(on) {
-    const b = this.root.querySelector('[data-act=play]');
-    b.innerHTML = icon(on ? 'pause' : 'play');
-    b.setAttribute('aria-label', on ? '暫停' : '播放');
-  }
-
   async play() {
-    if (this.broken || this.playing || !this.moves.length) return;
-    if (this.hidden) { this.hidden = false; this.sync(true); }
+    if (this.playing || !this.moves.length) return;
+    if (!this.cube) { this.want = true; return; }
+    if (this.hidden) this.reveal();
     if (this.i >= this.moves.length) this.seek(0);
     const run = (this.playing = {});
-    this.setPlayIcon(true);
+    this.buttons();
+    this.emit();
     await new Promise((r) => setTimeout(r, 260));
     while (this.playing === run && this.i < this.moves.length) {
       const k = this.stageAt(this.i);
@@ -183,26 +261,24 @@ export class Stage {
     if (this.playing === run) this.pause();
   }
 
-  pause() { this.playing = null; this.setPlayIcon(false); }
+  pause() { this.playing = null; this.want = false; this.buttons(); this.emit(); }
 
   toggle() { if (this.playing) this.pause(); else this.play(); }
 
-  reset() { this.pause(); if (this.freeMode && this.origin) { this.load(this.origin); return; } this.seek(0); }
+  reset() { if (this.freeMode) this.load({ ...(this.origin || this.demo), play: false }); else { this.pause(); this.seek(0); } }
 
   seek(i) {
-    if (this.broken) { this.i = i; this.sync(); return; }
-    this.cube.cancel();
     this.i = Math.max(0, Math.min(this.moves.length, i));
-    this.cube.setState(this.states[this.i]);
+    if (this.cube) { this.cube.cancel(); this.cube.setState(this.states[this.i]); }
     this.$('stDone').hidden = true;
     this.sync();
   }
 
   async step(dir) {
     this.pause();
-    if (this.broken) return;
+    if (this.hidden) this.reveal();
+    if (!this.cube) { this.seek(this.i + dir); return; }
     this.cube.finish();
-    if (this.hidden) { this.hidden = false; this.sync(true); }
     if (dir > 0 && this.i < this.moves.length) {
       const m = this.moves[this.i++];
       this.sync();
@@ -219,6 +295,7 @@ export class Stage {
 
   // 使用者自己轉：若剛好是示範的下一步就跟著前進，否則切換成自由模式
   async userMove(m, angle = 0) {
+    if (!this.cube || this.demo.paint) return;
     this.pause();
     this.cube.finish();
     const want = this.moves[this.i];
@@ -232,9 +309,11 @@ export class Stage {
     if (!this.freeMode) {
       const origin = this.demo;
       const s = this.states[this.i];
-      this.load({ size: this.size, base: this.demo.base, state: s, alg: '', title: '自由轉動', note: '已離開示範。按左下角的重來就能回去。', free: true, mask: this.demo.stages ? undefined : this.demo.mask });
+      this.load({ size: this.size, base: this.demo.base, state: s, alg: '', title: '自由轉動', note: '已離開示範，隨時可以回去。', free: true, mask: this.demo.stages ? undefined : this.demo.mask });
       this.origin = origin;
     }
+    this.moves.length = this.i; // 倒退後再轉：從目前這一步接下去
+    this.states.length = this.i + 1;
     this.moves.push(m);
     this.states.push(applyMove(this.states[this.states.length - 1], m));
     this.stages[0].moves = this.moves;
@@ -265,27 +344,31 @@ export class Stage {
     this.origin = origin;
   }
 
-  flip() {
+  flip(to) {
     const b = this.root.querySelector('[data-act=flip]');
-    const on = b.getAttribute('aria-pressed') !== 'true';
+    const on = to ?? b.getAttribute('aria-pressed') !== 'true';
     b.setAttribute('aria-pressed', on);
-    if (!this.broken) this.cube.flipView(on);
+    b.firstElementChild.textContent = on ? '看正面' : '看背面';
+    if (this.cube) this.cube.flipView(on);
   }
 
   setLabels(kind) {
+    this.labels = kind;
     this.root.querySelector('[data-act=abc]').setAttribute('aria-pressed', Boolean(kind));
-    if (!this.broken) this.cube.setLabels(kind);
+    this.root.querySelector('[data-act=abc] span').textContent = kind ? '隱藏盲解字母' : '顯示盲解字母';
+    if (this.cube) this.cube.setLabels(kind);
   }
 
-  toggleLabels() { this.setLabels(this.broken || this.cube.labels ? null : 'both'); }
+  toggleLabels() { this.setLabels(this.labels ? null : 'both'); }
 
   key(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === 'Escape' && !this.$('stMore').hidden) { this.menu(false); this.$('stMoreBtn').focus(); return true; }
     if (e.key === 'ArrowRight') { this.step(1); return true; }
     if (e.key === 'ArrowLeft' || e.key === 'Backspace') { this.step(-1); return true; }
     if (e.key === ' ') { this.toggle(); return true; }
     const k = e.key.toLowerCase();
-    if (this.broken || !(this.size === 2 ? 'urfdlbxyz' : 'urfdlbmesxyz').includes(k) || k.length !== 1) return false;
+    if (!this.cube || this.demo.paint || !(this.size === 2 ? 'urfdlbxyz' : 'urfdlbmesxyz').includes(k) || k.length !== 1) return false;
     this.userMove(mk('xyz'.includes(k) ? k : k.toUpperCase(), e.shiftKey ? 3 : 1));
     return true;
   }

@@ -20,7 +20,7 @@ ${[['Cross 底面十字', 7], ['F2L 前兩層', 28], ['OLL 頂面翻色', 10], [
 </ol>
 <p class="note">每一段的大約步數。時間大多花在 F2L，所以進步空間也在那裡。</p>
 
-<h2>Cross：十字做在底面</h2>
+<h2 data-s="Cross">Cross：十字做在底面</h2>
 <p>不要再做小花，也不要做在頂面再翻過來。白色直接在底下完成，做完馬上就能看 F2L。</p>
 <ul>
 <li>任何打亂的十字都能在 <b>8 步以內</b>完成，最佳解平均不到 6 步。</li>
@@ -29,7 +29,7 @@ ${[['Cross 底面十字', 7], ['F2L 前兩層', 28], ['OLL 頂面翻色', 10], [
 </ul>
 ${demo({ title: '十字示範', note: '五步完成。拖曳空白處把底面翻上來看。', state: applyMoves(solved(), parseAlg("D L2 B2 R2 D B2 D' F2 D F2 R' D U' L' F U L2 R2 F' U2 L U' z2")), alg: "B D' L' D' L", mask: 'cross' }, { sub: '前面五步就把四個白色邊塊送到底面' })}
 
-<h2>F2L：角塊和邊塊一起放</h2>
+<h2 data-s="F2L">F2L：角塊和邊塊一起放</h2>
 <p>把一個白色角塊和它旁邊的邊塊在頂層配成一對，再一起放進槽裡。四個槽做四次。所有狀況都是同樣三步：</p>
 <ol>
 <li><b>拿出來</b>：讓角塊和邊塊都到頂層，而且彼此分開。</li>
@@ -46,17 +46,17 @@ ${demos([f2l(4, '已配好，往右放'), f2l(3, '已配好，往前放'), f2l(1
 <li>先解後面的槽，前面留空比較好觀察。</li>
 </ul>
 
-<h2>二步 OLL：10 條公式翻完頂面</h2>
+<h2 data-s="二步 OLL">二步 OLL：10 條公式翻完頂面</h2>
 <p>先做黃十字，再翻角塊。十字的三條：</p>
 ${demos([oll(45, '一字'), oll(44, 'L 形'), oll(2, '一點')])}
 <p>十字完成後剩七種角塊狀況。小魚和反小魚你已經會一半了。</p>
 ${demos([27, 26, 21, 22, 23, 24, 25].map((n) => oll(n)))}
 
-<h2>二步 PLL：6 條公式收尾</h2>
+<h2 data-s="二步 PLL">二步 PLL：6 條公式收尾</h2>
 <p>先看角塊：有一面車頭燈做 T perm，完全沒有做 Y perm，四面都有就跳過。再看邊塊，從四條裡選一條。</p>
 ${demos([pll('T', '相鄰角 T perm'), pll('Y', '對角 Y perm'), pll('Ua', '三邊逆時針 Ua'), pll('Ub', '三邊順時針 Ub'), pll('H', '對面互換 H'), pll('Z', '相鄰互換 Z')])}
 
-<h2>學習順序</h2>
+<h2 data-s="學習順序">學習順序</h2>
 <div class="scroll"><table class="stack"><thead><tr><th>大約程度</th><th>專心練什麼</th></tr></thead><tbody>
 <tr><td>2 分鐘以內</td><td>十字做在底面；用理解的方式做 F2L</td></tr>
 <tr><td>1 分鐘以內</td><td>二步 OLL 與二步 PLL，共 16 條</td></tr>
@@ -65,7 +65,7 @@ ${demos([pll('T', '相鄰角 T perm'), pll('Y', '對角 Y perm'), pll('Ua', '三
 <tr><td>15 秒以內</td><td>觀察到第一、二組 F2L；特殊角度入槽；頂層進階公式（COLL、ZBLL）</td></tr>
 </tbody></table></div>
 <p class="note">時間只是概略參考，每個人差異很大。</p>
-<div class="pager"><a class="btn" href="#timer">去計時練習</a><a class="btn pri" href="#pll">打開公式圖鑑</a></div>`;
+<div class="pager"><a class="btn" href="#timer">去計時練習</a><a class="btn pri" href="#2look">打開公式圖鑑</a></div>`;
 
 export function init(el, stage) {
   const f = F2L[3];
