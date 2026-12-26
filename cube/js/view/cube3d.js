@@ -72,7 +72,8 @@ export class Cube3D {
     // 燈光跟著視角走，三個可見面都看得清楚顏色
     const light = (k, x, y, z) => { const l = new THREE.DirectionalLight(0xffffff, k); l.position.set(x, y, z); return l; };
     this.rig = new THREE.Group();
-    this.rig.add(light(1.25, -4, 5, 7), light(1.15, 7, 3, 5), light(0.5, 0, 9, 1));
+    this.roof = light(0.5, 0, 9, 1);
+    this.rig.add(light(1.25, -4, 5, 7), light(1.15, 7, 3, 5), this.roof);
     this.scene.add(this.rig, new THREE.AmbientLight(0xffffff, 0.75));
     this.cam = new THREE.PerspectiveCamera(28, 1, 1, 60);
     this.backCam = new THREE.PerspectiveCamera(28, 1, 1, 60);
@@ -312,6 +313,14 @@ export class Cube3D {
     cam.updateMatrixWorld();
   }
 
+  // 燈光跟著視角。越接近正上方，頂燈和天花板的反光越弱，顏色才不會被洗白
+  lamp(yaw, pitch) {
+    const k = Math.min(1, Math.max(0, (Math.abs(pitch) - DEFAULT.pitch) / 0.6));
+    this.rig.rotation.set(0, yaw, pitch < 0 ? Math.PI : 0, 'YXZ');
+    this.roof.intensity = 0.5 * (1 - k);
+    this.scene.environmentIntensity = 0.5 - (pitch > 0 ? 0.36 : 0) * k;
+  }
+
   render() {
     if (!this.w) return;
     const r = this.renderer;
@@ -332,14 +341,14 @@ export class Cube3D {
     r.setViewport(0, 0, this.w, this.h);
     r.clear();
     this.shadow.visible = pitch > 0.05;
-    this.rig.rotation.set(0, yaw, pitch < 0 ? Math.PI : 0, 'YXZ');
+    this.lamp(yaw, pitch);
     r.render(this.scene, this.cam);
     if (this.back) {
       const s = this.mini;
       this.backCam.aspect = 1;
       this.place(this.backCam, yaw + Math.PI, -pitch, 11.6);
       this.shadow.visible = false;
-      this.rig.rotation.set(0, yaw + Math.PI, pitch > 0 ? Math.PI : 0, 'YXZ');
+      this.lamp(yaw + Math.PI, -pitch);
       r.setScissorTest(true);
       r.setViewport(this.w - s - 6, this.h - this.top - s - 6, s, s);
       r.setScissor(this.w - s - 6, this.h - this.top - s - 6, s, s);

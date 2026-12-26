@@ -31,7 +31,7 @@ export class Stage {
   constructor(root) {
     this.root = root;
     root.innerHTML = `
-      <div class="st-head"><h2 id="stTitle"></h2><span class="st-side"><span class="st-count" id="stCount"></span><button type="button" class="st-back" id="stOrigin" data-act="origin" hidden>回到示範</button><button type="button" id="fold" data-act="fold" aria-expanded="true" aria-label="收起方塊">${icon('up')}</button></span><p id="stNote" aria-live="polite"></p></div>
+      <div class="st-head"><h2 id="stTitle"></h2><span class="st-side"><span class="st-count" id="stCount"></span><button type="button" class="st-back" id="stOrigin" data-act="origin" hidden>回到示範</button><button type="button" class="st-back" id="stDo" data-act="do" hidden></button><button type="button" id="fold" data-act="fold" aria-expanded="true" aria-label="收起方塊">${icon('up')}</button></span><p id="stNote" aria-live="polite"></p></div>
       <div class="st-view"><canvas id="stCanvas" aria-label="可轉動的 3D 魔術方塊"></canvas>
         <button type="button" class="st-mini" data-act="flip" aria-pressed="false"><span>看背面</span></button>
         <p class="st-msg" id="stMsg">正在載入 3D 方塊…</p>
@@ -68,7 +68,7 @@ export class Stage {
       const act = b.dataset.act;
       const f = {
         reset: () => this.reset(), prev: () => this.step(-1), next: () => this.step(1), play: () => this.toggle(), speed: () => this.cycleSpeed(),
-        flip: () => this.flip(), abc: () => this.toggleLabels(), mix: () => this.free(true), view: () => this.flip(false), origin: () => this.reset(),
+        flip: () => this.flip(), abc: () => this.toggleLabels(), mix: () => this.free(true), view: () => this.flip(false), origin: () => this.reset(), do: () => this.demo.act?.run(),
         more: () => this.menu(this.$('stMore').hidden), fold: () => this.fold(),
         reveal: () => this.reveal(), know: () => this.demo.quiz?.(true), miss: () => this.demo.quiz?.(false), endquiz: () => this.load({ ...this.demo, quiz: null, hidden: false }),
       }[act];
@@ -108,7 +108,8 @@ export class Stage {
 
   /* 載入內容
      size 2|3、base 起始握法、state 直接給狀態、setup 從 base 先做的公式
-     alg 或 stages[{title,note,moves,mask}]；沒給 state/setup 時，起始狀態 = 公式的反向 */
+     alg 或 stages[{title,note,moves,mask}]；沒給 state/setup 時，起始狀態 = 公式的反向
+     act {icon,text,run} 標題旁的按鈕；speed 這個示範專用的速度；rest 每步之間停多久（單位是一步的時間）；lead 播放前先停多久 */
   load(d) {
     this.playing = null;
     this.want = false;
@@ -136,6 +137,11 @@ export class Stage {
     this.freeMode = Boolean(d.free);
     this.hidden = Boolean(d.hidden);
     this.shown = -1;
+    // 示範專用的速度不寫進使用者的設定，離開就換回來
+    if (d.speed !== undefined) { this.usual ??= this.speed; this.speed = d.speed; } else if (this.usual !== undefined) { this.speed = this.usual; this.usual = undefined; }
+    this.paintSpeed();
+    this.$('stDo').hidden = !d.act;
+    if (d.act) this.$('stDo').innerHTML = icon(d.act.icon) + esc(d.act.text);
     if (d.labels !== undefined) this.setLabels(d.labels);
     this.$('stNote').setAttribute('aria-live', d.quiet ? 'off' : 'polite');
     this.root.classList.toggle('still', Boolean(d.still)); // 沒有東西可播時收掉播放列
@@ -235,7 +241,7 @@ export class Stage {
 
   cycleSpeed() {
     this.speed = (this.speed + 1) % SPEEDS.length;
-    try { localStorage.setItem('cube.speed', this.speed); } catch { /* 忽略 */ }
+    if (this.usual === undefined) try { localStorage.setItem('cube.speed', this.speed); } catch { /* 忽略 */ }
     this.paintSpeed();
   }
 
@@ -247,7 +253,7 @@ export class Stage {
     const run = (this.playing = {});
     this.buttons();
     this.emit();
-    await new Promise((r) => setTimeout(r, 260));
+    await new Promise((r) => setTimeout(r, this.i ? 260 : this.demo.lead ?? 260));
     while (this.playing === run && this.i < this.moves.length) {
       const k = this.stageAt(this.i);
       const m = this.moves[this.i];
@@ -257,7 +263,7 @@ export class Stage {
       if (this.stageAt(this.i) !== k && this.i < this.moves.length) { this.sync(); await new Promise((r) => setTimeout(r, this.ms * 1.2)); }
       this.sync();
       this.celebrate();
-      await new Promise((r) => setTimeout(r, this.ms * 0.12));
+      await new Promise((r) => setTimeout(r, this.ms * (this.demo.rest ?? 0.12)));
     }
     if (this.playing === run) this.pause();
   }

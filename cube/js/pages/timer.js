@@ -63,19 +63,31 @@ export function init(el, stage, hash) {
   let t0 = 0; let hold; let raf; let dead = false; let full = false; let stopped = 0; let sleep = null;
   let mat = null;
 
+  /* 3D 方塊：平常擺成打亂後的樣子，也可以從復原狀態照公式慢慢轉一次 */
+  let lit = null; // 跟著轉的時候手機不自動關螢幕
+  const unwatch = () => { lit?.(); lit = null; };
+  const result = (n, s) => { unwatch(); stage.load({ size: n, title: '打亂後的樣子', note: s ? '' : '產生打亂中…', base: '', setup: s, alg: '', free: true, still: true, act: s ? { icon: 'play', text: '看打亂過程', run: () => watch(n, s) } : null }); };
+  function watch(n, s) {
+    unwatch();
+    lit = awake();
+    stage.fold(false);
+    stage.flip(false);
+    stage.load({ size: n, title: '從復原開始打亂', note: '', base: '', setup: '', alg: s, speed: 0, rest: 0.9, lead: 1500, play: true, act: { icon: 'eye', text: '看打亂結果', run: () => result(n, s) } });
+  }
+
   let turn = 0;
   async function next() {
     const mine = ++turn;
     const n = size();
     scr = '';
     $('#tScr').textContent = '產生打亂中…';
-    const put = (setup, note) => stage.load({ size: n, title: '打亂後的樣子', note, base: '', setup, alg: '', free: true, still: true });
-    if (!stage.demo.still || stage.size !== n) put('', '產生打亂中…');
+    unwatch();
+    if (!stage.demo.still || stage.size !== n) result(n, '');
     const s = await compute({ fn: 'scramble', size: n });
     if (dead || mine !== turn) return;
     scr = s;
     $('#tScr').textContent = pretty(s);
-    put(s, '照公式打亂後對一下。');
+    result(n, s);
   }
 
   /* ---- 簡單計時 ---- */
@@ -110,6 +122,7 @@ export function init(el, stage, hash) {
       return;
     }
     if (st !== 'idle' || performance.now() - stopped < 350) return;
+    stage.pause();
     st = 'hold';
     cls('hold', '繼續按住…');
     hold = setTimeout(() => { st = 'ready'; $('#cv').textContent = '0.00'; cls('ready', '放開開始'); buzz(25); }, 400);
@@ -190,6 +203,7 @@ export function init(el, stage, hash) {
     const c = cur();
     if (c.cur.length === 5) { c.old = [...c.old, { at: Date.now(), a: c.cur }].slice(-60); c.cur = []; saveComp(); return; }
     if (!scr) return;
+    stage.pause();
     const s = scr;
     mat = attempt({ inspect: !EVENTS[ev].blind, sound: say(), title: `第 ${c.cur.length + 1} 次` });
     const r = await mat.result;
@@ -244,7 +258,7 @@ export function init(el, stage, hash) {
   refresh();
   next();
   return () => {
-    dead = true; api = null; mat?.close(); focus(false); cancelAnimationFrame(raf); clearTimeout(hold);
+    dead = true; api = null; unwatch(); mat?.close(); focus(false); cancelAnimationFrame(raf); clearTimeout(hold);
     removeEventListener('keydown', kd); removeEventListener('keyup', ku);
     removeEventListener('pointerdown', pd, true); removeEventListener('pointerup', pu, true); removeEventListener('pointercancel', pu, true);
   };
